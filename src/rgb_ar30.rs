@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::{projected_rgba_plane, projected_rgba_plane_mut};
 use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::{Rgb30, YuvSourceChannels};
 use crate::{Rgb30ByteOrder, YuvError};
@@ -318,10 +319,12 @@ fn rgb_to_ar30_impl<
     )?;
 
     let row_handler = V::make_converter::<AR30_LAYOUT, AR30_BYTE_ORDER, RGBA_LAYOUT, BIT_DEPTH>();
+    let rgba = projected_rgba_plane(rgba, width, height, rgba_stride, rgba_layout);
+    let ar30 = projected_rgba_plane_mut(ar30, width, height, ar30_stride, YuvSourceChannels::Rgba);
 
     for (src, dst) in rgba
-        .chunks_exact(rgba_stride as usize)
-        .zip(ar30.chunks_exact_mut(ar30_stride as usize))
+        .chunks(rgba_stride as usize)
+        .zip(ar30.chunks_mut(ar30_stride as usize))
     {
         let src = &src[..width as usize * rgba_layout.get_channels_count()];
         let dst = &mut dst[..width as usize * 4];

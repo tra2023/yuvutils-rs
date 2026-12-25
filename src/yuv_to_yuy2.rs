@@ -177,6 +177,7 @@ pub(crate) fn yuv_to_yuy2_impl<
     };
 
     let width = planar_image.width;
+    let (y_plane, u_plane, v_plane) = planar_image.projected_planes(chroma_subsampling);
 
     if chroma_subsampling == YuvChromaSubsampling::Yuv444 {
         let iter;
@@ -186,21 +187,9 @@ pub(crate) fn yuv_to_yuy2_impl<
                 .yuy
                 .borrow_mut()
                 .par_chunks_exact_mut(image.yuy_stride as usize)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .par_chunks_exact(planar_image.y_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .par_chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .par_chunks_exact(planar_image.v_stride as usize),
-                );
+                .zip(y_plane.par_chunks(planar_image.y_stride as usize))
+                .zip(u_plane.par_chunks(planar_image.u_stride as usize))
+                .zip(v_plane.par_chunks(planar_image.v_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
@@ -208,21 +197,9 @@ pub(crate) fn yuv_to_yuy2_impl<
                 .yuy
                 .borrow_mut()
                 .chunks_exact_mut(image.yuy_stride as usize)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .chunks_exact(planar_image.y_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .chunks_exact(planar_image.v_stride as usize),
-                );
+                .zip(y_plane.chunks(planar_image.y_stride as usize))
+                .zip(u_plane.chunks(planar_image.u_stride as usize))
+                .zip(v_plane.chunks(planar_image.v_stride as usize));
         }
 
         iter.for_each(|(((yuy2, y_src), u_src), v_src)| {
@@ -271,21 +248,9 @@ pub(crate) fn yuv_to_yuy2_impl<
                 .yuy
                 .borrow_mut()
                 .par_chunks_exact_mut(image.yuy_stride as usize)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .par_chunks_exact(planar_image.y_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .par_chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .par_chunks_exact(planar_image.v_stride as usize),
-                );
+                .zip(y_plane.par_chunks(planar_image.y_stride as usize))
+                .zip(u_plane.par_chunks(planar_image.u_stride as usize))
+                .zip(v_plane.par_chunks(planar_image.v_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
@@ -293,21 +258,9 @@ pub(crate) fn yuv_to_yuy2_impl<
                 .yuy
                 .borrow_mut()
                 .chunks_exact_mut(image.yuy_stride as usize)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .chunks_exact(planar_image.y_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .chunks_exact(planar_image.v_stride as usize),
-                );
+                .zip(y_plane.chunks(planar_image.y_stride as usize))
+                .zip(u_plane.chunks(planar_image.u_stride as usize))
+                .zip(v_plane.chunks(planar_image.v_stride as usize));
         }
 
         iter.for_each(|(((yuy2, y_src), u_src), v_src)| {
@@ -356,50 +309,26 @@ pub(crate) fn yuv_to_yuy2_impl<
             iter = image
                 .yuy
                 .borrow_mut()
-                .par_chunks_exact_mut(image.yuy_stride as usize * 2)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .par_chunks_exact(planar_image.y_stride as usize * 2),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .par_chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .par_chunks_exact(planar_image.v_stride as usize),
-                );
+                .par_chunks_mut(image.yuy_stride as usize * 2)
+                .zip(y_plane.par_chunks(planar_image.y_stride as usize * 2))
+                .zip(u_plane.par_chunks(planar_image.u_stride as usize))
+                .zip(v_plane.par_chunks(planar_image.v_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = image
                 .yuy
                 .borrow_mut()
-                .chunks_exact_mut(image.yuy_stride as usize * 2)
-                .zip(
-                    planar_image
-                        .y_plane
-                        .chunks_exact(planar_image.y_stride as usize * 2),
-                )
-                .zip(
-                    planar_image
-                        .u_plane
-                        .chunks_exact(planar_image.u_stride as usize),
-                )
-                .zip(
-                    planar_image
-                        .v_plane
-                        .chunks_exact(planar_image.v_stride as usize),
-                );
+                .chunks_mut(image.yuy_stride as usize * 2)
+                .zip(y_plane.chunks(planar_image.y_stride as usize * 2))
+                .zip(u_plane.chunks(planar_image.u_stride as usize))
+                .zip(v_plane.chunks(planar_image.v_stride as usize));
         }
 
         iter.for_each(|(((yuy2, y_src), u_src), v_src)| {
             for (yuy2, y_src) in yuy2
-                .chunks_exact_mut(image.yuy_stride as usize)
-                .zip(y_src.chunks_exact(planar_image.y_stride as usize))
+                .chunks_mut(image.yuy_stride as usize)
+                .zip(y_src.chunks(planar_image.y_stride as usize))
             {
                 let yuy2 = &mut yuy2[..yuy2_width];
                 let y_src = &y_src[..image.width as usize];
@@ -440,66 +369,6 @@ pub(crate) fn yuv_to_yuy2_impl<
                 }
             }
         });
-
-        if planar_image.height & 1 != 0 {
-            let rem_yuy = image
-                .yuy
-                .borrow_mut()
-                .chunks_exact_mut(image.yuy_stride as usize * 2)
-                .into_remainder();
-            let rem_y = planar_image
-                .y_plane
-                .chunks_exact(planar_image.y_stride as usize * 2)
-                .remainder();
-            let last_u = planar_image
-                .u_plane
-                .chunks_exact(planar_image.u_stride as usize)
-                .last()
-                .unwrap();
-            let last_v = planar_image
-                .v_plane
-                .chunks_exact(planar_image.v_stride as usize)
-                .last()
-                .unwrap();
-
-            let processed = V::process_wide_row::<SAMPLING, YUY2_TARGET>(
-                rem_yuy,
-                rem_y,
-                last_u,
-                last_v,
-                width as usize,
-            );
-
-            let rem_yuy = &mut rem_yuy[..yuy2_width];
-            let rem_y = &rem_y[..image.width as usize];
-            let last_u = &last_u[..(image.width as usize).div_ceil(2)];
-            let last_v = &last_v[..(image.width as usize).div_ceil(2)];
-
-            for (((yuy2, y_src), u_src), v_src) in rem_yuy
-                .chunks_exact_mut(4)
-                .zip(rem_y.chunks_exact(2))
-                .zip(last_u.iter())
-                .zip(last_v.iter())
-                .skip(processed / 2)
-            {
-                yuy2[yuy2_target.get_first_y_position()] = y_src[0];
-                yuy2[yuy2_target.get_second_y_position()] = y_src[1];
-                yuy2[yuy2_target.get_u_position()] = *u_src;
-                yuy2[yuy2_target.get_v_position()] = *v_src;
-            }
-
-            if width & 1 != 0 {
-                let yuy2 = rem_yuy.chunks_exact_mut(4).last().unwrap();
-                let yuy2 = &mut yuy2[..4];
-                let last_y = rem_y.last().unwrap();
-                let last_u = last_u.last().unwrap();
-                let last_v = last_v.last().unwrap();
-                yuy2[yuy2_target.get_first_y_position()] = *last_y;
-                yuy2[yuy2_target.get_u_position()] = *last_u;
-                yuy2[yuy2_target.get_second_y_position()] = V::default();
-                yuy2[yuy2_target.get_v_position()] = *last_v;
-            }
-        }
     } else {
         unreachable!();
     }

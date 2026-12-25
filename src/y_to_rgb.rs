@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
 use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::*;
 use crate::{YuvError, YuvGrayImage};
@@ -228,20 +229,21 @@ fn y_to_rgbx<const CN: u8>(
     let inverse_transform =
         search_inverse_transform(PRECISION, 8, range, matrix, chroma_range, kr_kb);
 
-    let y_plane = image.y_plane;
+    let y_plane = image.projected_plane();
     let y_stride = image.y_stride;
+    let rgba = projected_rgba_plane_mut(rgba, image.width, image.height, rgba_stride, cn);
 
     let iter;
     let y_iter;
     #[cfg(feature = "rayon")]
     {
-        iter = rgba.par_chunks_exact_mut(rgba_stride as usize);
-        y_iter = y_plane.par_chunks_exact(y_stride as usize);
+        iter = rgba.par_chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.par_chunks(y_stride as usize);
     }
     #[cfg(not(feature = "rayon"))]
     {
-        iter = rgba.chunks_exact_mut(rgba_stride as usize);
-        y_iter = y_plane.chunks_exact(y_stride as usize);
+        iter = rgba.chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.chunks(y_stride as usize);
     }
 
     if range == YuvRange::Limited {

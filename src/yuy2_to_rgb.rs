@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use crate::neon::yuy2_to_rgb_neon;
 use crate::numerics::qrshr;
@@ -81,21 +82,27 @@ fn yuy2_to_rgb_impl<const DESTINATION_CHANNELS: u8, const YUY2_SOURCE: usize>(
     #[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), feature = "avx"))]
     let _use_avx = std::arch::is_x86_feature_detected!("avx2");
 
+    let rgb_store = projected_rgba_plane_mut(
+        rgb_store,
+        packed_image.width,
+        packed_image.height,
+        rgb_stride,
+        dst_chans,
+    );
+
     let rgb_iter;
     let yuy2_iter;
     #[cfg(feature = "rayon")]
     {
-        rgb_iter = rgb_store.par_chunks_exact_mut(rgb_stride as usize);
+        rgb_iter = rgb_store.par_chunks_mut(rgb_stride as usize);
         yuy2_iter = packed_image
             .yuy
-            .par_chunks_exact(packed_image.yuy_stride as usize);
+            .par_chunks(packed_image.yuy_stride as usize);
     }
     #[cfg(not(feature = "rayon"))]
     {
-        rgb_iter = rgb_store.chunks_exact_mut(rgb_stride as usize);
-        yuy2_iter = packed_image
-            .yuy
-            .chunks_exact(packed_image.yuy_stride as usize);
+        rgb_iter = rgb_store.chunks_mut(rgb_stride as usize);
+        yuy2_iter = packed_image.yuy.chunks(packed_image.yuy_stride as usize);
     }
 
     let yuy2_width = if packed_image.width % 2 == 0 {

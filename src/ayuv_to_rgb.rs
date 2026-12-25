@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::{projected_rgba_plane, projected_rgba_plane_mut};
 use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::{
     get_yuv_range, search_inverse_transform, CbCrInverseTransform, YuvPacked444Format,
@@ -247,21 +248,28 @@ fn ayuv_to_rgb_launch<const DST: u8, const PACKED: u8>(
     let ts =
         search_inverse_transform(PRECISION, 8, range, matrix, chroma_range, kr_kb).cast::<i16>();
 
+    let yuy = projected_rgba_plane(
+        image.yuy,
+        image.width,
+        image.height,
+        image.yuy_stride,
+        YuvSourceChannels::Rgba,
+    );
+    let dst = projected_rgba_plane_mut(dst, image.width, image.height, dst_stride as u32, cn);
+
     let iter;
 
     #[cfg(not(feature = "rayon"))]
     {
-        iter = image
-            .yuy
-            .chunks_exact(image.yuy_stride as usize)
-            .zip(dst.chunks_exact_mut(dst_stride));
+        iter = yuy
+            .chunks(image.yuy_stride as usize)
+            .zip(dst.chunks_mut(dst_stride));
     }
     #[cfg(feature = "rayon")]
     {
-        iter = image
-            .yuy
-            .par_chunks_exact(image.yuy_stride as usize)
-            .zip(dst.par_chunks_exact_mut(dst_stride));
+        iter = yuy
+            .par_chunks(image.yuy_stride as usize)
+            .zip(dst.par_chunks_mut(dst_stride));
     }
 
     let mut _executor: RowExecutor = make_executor::<DST, PACKED, PRECISION>();

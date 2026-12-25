@@ -31,6 +31,7 @@
     feature = "nightly_avx512"
 ))]
 use crate::avx512bw::{avx512_rgba_to_yuv, avx512_rgba_to_yuv420};
+use crate::images::projected_rgba_plane;
 #[allow(unused_imports)]
 use crate::internals::*;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
@@ -678,7 +679,9 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
     let src_chans: YuvSourceChannels = ORIGIN_CHANNELS.into();
     let channels = src_chans.get_channels_count();
 
-    check_rgba_destination(rgba, rgba_stride, image.width, image.height, channels)?;
+    let width = image.width;
+    let height = image.height;
+    check_rgba_destination(rgba, rgba_stride, width, height, channels)?;
     image.check_constraints(chroma_subsampling)?;
 
     let chroma_range = get_yuv_range(8, range);
@@ -699,12 +702,12 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
             u_plane,
             v_plane,
             rgba,
-            image.width,
+            width,
             chroma_range,
             &transform,
         );
         let cx = processed_offset.cx;
-        if cx != image.width as usize {
+        if cx != width as usize {
             for (((y_dst, u_dst), v_dst), rgba) in y_plane
                 .chunks_exact_mut(2)
                 .zip(u_plane.iter_mut())
@@ -742,7 +745,7 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
                 *v_dst = cr as u8;
             }
 
-            if image.width & 1 != 0 {
+            if width & 1 != 0 {
                 let rgb_last = rgba.chunks_exact(channels * 2).remainder();
                 let r0 = rgb_last[src_chans.get_r_channel_offset()] as i32;
                 let g0 = rgb_last[src_chans.get_g_channel_offset()] as i32;
@@ -781,13 +784,13 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
             v_plane,
             rgba0,
             rgba1,
-            image.width,
+            width,
             chroma_range,
             &transform,
         );
         let cx = processed_offset.cx;
 
-        if cx != image.width as usize {
+        if cx != width as usize {
             for (((((y_dst0, y_dst1), u_dst), v_dst), rgba0), rgba1) in y_plane0
                 .chunks_exact_mut(2)
                 .zip(y_plane1.chunks_exact_mut(2))
@@ -847,7 +850,7 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
                 *v_dst = cr as u8;
             }
 
-            if image.width & 1 != 0 {
+            if width & 1 != 0 {
                 let rgb_last0 = rgba0.chunks_exact(channels * 2).remainder();
                 let rgb_last1 = rgba1.chunks_exact(channels * 2).remainder();
                 let r0 = rgb_last0[src_chans.get_r_channel_offset()] as i32;
@@ -887,44 +890,43 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
         }
     };
 
-    let y_plane = image.y_plane.borrow_mut();
-    let u_plane = image.u_plane.borrow_mut();
-    let v_plane = image.v_plane.borrow_mut();
     let y_stride = image.y_stride as usize;
     let u_stride = image.u_stride as usize;
     let v_stride = image.v_stride as usize;
+    let (y_plane, u_plane, v_plane) = image.projected_planes_mut(chroma_subsampling);
+    let rgba = projected_rgba_plane(rgba, width, height, rgba_stride, src_chans);
 
     if chroma_subsampling == YuvChromaSubsampling::Yuv444 {
         let iter;
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride)
-                .zip(u_plane.par_chunks_exact_mut(u_stride))
-                .zip(v_plane.par_chunks_exact_mut(v_stride))
-                .zip(rgba.par_chunks_exact(rgba_stride as usize));
+                .par_chunks_mut(y_stride)
+                .zip(u_plane.par_chunks_mut(u_stride))
+                .zip(v_plane.par_chunks_mut(v_stride))
+                .zip(rgba.par_chunks(rgba_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride)
-                .zip(u_plane.chunks_exact_mut(u_stride))
-                .zip(v_plane.chunks_exact_mut(v_stride))
-                .zip(rgba.chunks_exact(rgba_stride as usize));
+                .chunks_mut(y_stride)
+                .zip(u_plane.chunks_mut(u_stride))
+                .zip(v_plane.chunks_mut(v_stride))
+                .zip(rgba.chunks(rgba_stride as usize));
         }
         iter.for_each(|(((y_dst, u_plane), v_plane), rgba)| {
-            let y_dst = &mut y_dst[..image.width as usize];
+            let y_dst = &mut y_dst[..width as usize];
             let processed_offset = row_handler.handle_row(
                 y_dst,
                 u_plane,
                 v_plane,
                 rgba,
-                image.width,
+                width,
                 chroma_range,
                 &transform,
             );
             let cx = processed_offset.cx;
-            if cx != image.width as usize {
+            if cx != width as usize {
                 for (((y_dst, u_dst), v_dst), rgba) in y_dst
                     .iter_mut()
                     .zip(u_plane.iter_mut())
@@ -955,26 +957,26 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride)
-                .zip(u_plane.par_chunks_exact_mut(u_stride))
-                .zip(v_plane.par_chunks_exact_mut(v_stride))
-                .zip(rgba.par_chunks_exact(rgba_stride as usize));
+                .par_chunks_mut(y_stride)
+                .zip(u_plane.par_chunks_mut(u_stride))
+                .zip(v_plane.par_chunks_mut(v_stride))
+                .zip(rgba.par_chunks(rgba_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride)
-                .zip(u_plane.chunks_exact_mut(u_stride))
-                .zip(v_plane.chunks_exact_mut(v_stride))
-                .zip(rgba.chunks_exact(rgba_stride as usize));
+                .chunks_mut(y_stride)
+                .zip(u_plane.chunks_mut(u_stride))
+                .zip(v_plane.chunks_mut(v_stride))
+                .zip(rgba.chunks(rgba_stride as usize));
         }
 
         iter.for_each(|(((y_plane, u_plane), v_plane), rgba)| {
             process_halved_chroma_row(
-                &mut y_plane[..image.width as usize],
-                &mut u_plane[..(image.width as usize).div_ceil(2)],
-                &mut v_plane[..(image.width as usize).div_ceil(2)],
-                &rgba[..image.width as usize * channels],
+                &mut y_plane[..width as usize],
+                &mut u_plane[..(width as usize).div_ceil(2)],
+                &mut v_plane[..(width as usize).div_ceil(2)],
+                &rgba[..width as usize * channels],
             );
         });
     } else if chroma_subsampling == YuvChromaSubsampling::Yuv420 {
@@ -982,42 +984,43 @@ fn rgbx_to_yuv8_impl<const ORIGIN_CHANNELS: u8, const SAMPLING: u8, const PRECIS
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride * 2)
-                .zip(u_plane.par_chunks_exact_mut(u_stride))
-                .zip(v_plane.par_chunks_exact_mut(v_stride))
-                .zip(rgba.par_chunks_exact(rgba_stride as usize * 2));
+                .par_chunks_mut(y_stride * 2)
+                .zip(u_plane.par_chunks_mut(u_stride))
+                .zip(v_plane.par_chunks_mut(v_stride))
+                .zip(rgba.par_chunks(rgba_stride as usize * 2));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride * 2)
-                .zip(u_plane.chunks_exact_mut(u_stride))
-                .zip(v_plane.chunks_exact_mut(v_stride))
-                .zip(rgba.chunks_exact(rgba_stride as usize * 2));
+                .chunks_mut(y_stride * 2)
+                .zip(u_plane.chunks_mut(u_stride))
+                .zip(v_plane.chunks_mut(v_stride))
+                .zip(rgba.chunks(rgba_stride as usize * 2));
         }
-        iter.for_each(|(((y_plane, u_plane), v_plane), rgba)| {
-            let (rgba0, rgba1) = rgba.split_at(rgba_stride as usize);
-            let (y_plane0, y_plane1) = y_plane.split_at_mut(y_stride);
-            process_doubled_row(
-                &mut y_plane0[..image.width as usize],
-                &mut y_plane1[..image.width as usize],
-                &mut u_plane[..(image.width as usize).div_ceil(2)],
-                &mut v_plane[..(image.width as usize).div_ceil(2)],
-                &rgba0[..image.width as usize * channels],
-                &rgba1[..image.width as usize * channels],
-            );
-        });
+        iter.take(height as usize / 2)
+            .for_each(|(((y_plane, u_plane), v_plane), rgba)| {
+                let (rgba0, rgba1) = rgba.split_at(rgba_stride as usize);
+                let (y_plane0, y_plane1) = y_plane.split_at_mut(y_stride);
+                process_doubled_row(
+                    &mut y_plane0[..width as usize],
+                    &mut y_plane1[..width as usize],
+                    &mut u_plane[..(width as usize).div_ceil(2)],
+                    &mut v_plane[..(width as usize).div_ceil(2)],
+                    &rgba0[..width as usize * channels],
+                    &rgba1[..width as usize * channels],
+                );
+            });
 
-        if image.height & 1 != 0 {
-            let remainder_y_plane = y_plane.chunks_exact_mut(y_stride * 2).into_remainder();
-            let remainder_rgba = rgba.chunks_exact(rgba_stride as usize * 2).remainder();
-            let u_plane = u_plane.chunks_exact_mut(u_stride).last().unwrap();
-            let v_plane = v_plane.chunks_exact_mut(v_stride).last().unwrap();
+        if height & 1 != 0 {
+            let remainder_y_plane = y_plane.chunks_mut(y_stride).last().unwrap();
+            let remainder_rgba = rgba.chunks(rgba_stride as usize).last().unwrap();
+            let u_plane = u_plane.chunks_mut(u_stride).last().unwrap();
+            let v_plane = v_plane.chunks_mut(v_stride).last().unwrap();
             process_halved_chroma_row(
-                &mut remainder_y_plane[..image.width as usize],
-                &mut u_plane[..(image.width as usize).div_ceil(2)],
-                &mut v_plane[..(image.width as usize).div_ceil(2)],
-                &remainder_rgba[..image.width as usize * channels],
+                &mut remainder_y_plane[..width as usize],
+                &mut u_plane[..(width as usize).div_ceil(2)],
+                &mut v_plane[..(width as usize).div_ceil(2)],
+                &remainder_rgba[..width as usize * channels],
             );
         }
     } else {

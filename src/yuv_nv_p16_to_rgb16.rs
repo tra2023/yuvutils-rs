@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
 use crate::internals::ProcessedOffset;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use crate::neon::neon_yuv_nv_p16_to_rgba_row;
@@ -62,6 +63,8 @@ fn yuv_nv_p16_to_image_impl<
 
     image.check_constraints(chroma_subsampling)?;
     check_rgba_destination(bgra, bgra_stride, image.width, image.height, channels)?;
+    let (y_plane, uv_plane) = image.projected_planes(chroma_subsampling);
+    let bgra = projected_rgba_plane_mut(bgra, image.width, image.height, bgra_stride, dst_chans);
 
     const PRECISION: i32 = 13;
     let i_transform = search_inverse_transform(
@@ -275,24 +278,22 @@ fn yuv_nv_p16_to_image_impl<
 
     let y_stride = image.y_stride;
     let uv_stride = image.uv_stride;
-    let y_plane = image.y_plane;
-    let uv_plane = image.uv_plane;
 
     if chroma_subsampling == YuvChromaSubsampling::Yuv444 {
         let iter;
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact(y_stride as usize)
-                .zip(uv_plane.par_chunks_exact(uv_stride as usize))
-                .zip(bgra.par_chunks_exact_mut(bgra_stride as usize));
+                .par_chunks(y_stride as usize)
+                .zip(uv_plane.par_chunks(uv_stride as usize))
+                .zip(bgra.par_chunks_mut(bgra_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact(y_stride as usize)
-                .zip(uv_plane.chunks_exact(uv_stride as usize))
-                .zip(bgra.chunks_exact_mut(bgra_stride as usize));
+                .chunks(y_stride as usize)
+                .zip(uv_plane.chunks(uv_stride as usize))
+                .zip(bgra.chunks_mut(bgra_stride as usize));
         }
         iter.for_each(|((y_src, uv_src), rgba)| {
             let y_src = &y_src[..image.width as usize];
@@ -342,16 +343,16 @@ fn yuv_nv_p16_to_image_impl<
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact(y_stride as usize)
-                .zip(uv_plane.par_chunks_exact(uv_stride as usize))
-                .zip(bgra.par_chunks_exact_mut(bgra_stride as usize));
+                .par_chunks(y_stride as usize)
+                .zip(uv_plane.par_chunks(uv_stride as usize))
+                .zip(bgra.par_chunks_mut(bgra_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact(y_stride as usize)
-                .zip(uv_plane.chunks_exact(uv_stride as usize))
-                .zip(bgra.chunks_exact_mut(bgra_stride as usize));
+                .chunks(y_stride as usize)
+                .zip(uv_plane.chunks(uv_stride as usize))
+                .zip(bgra.chunks_mut(bgra_stride as usize));
         }
         iter.for_each(|((y_src, uv_src), rgba)| {
             process_halved_chroma_row(
@@ -365,21 +366,21 @@ fn yuv_nv_p16_to_image_impl<
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact(y_stride as usize * 2)
-                .zip(uv_plane.par_chunks_exact(uv_stride as usize))
-                .zip(bgra.par_chunks_exact_mut(bgra_stride as usize * 2));
+                .par_chunks(y_stride as usize * 2)
+                .zip(uv_plane.par_chunks(uv_stride as usize))
+                .zip(bgra.par_chunks_mut(bgra_stride as usize * 2));
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact(y_stride as usize * 2)
-                .zip(uv_plane.chunks_exact(uv_stride as usize))
-                .zip(bgra.chunks_exact_mut(bgra_stride as usize * 2));
+                .chunks(y_stride as usize * 2)
+                .zip(uv_plane.chunks(uv_stride as usize))
+                .zip(bgra.chunks_mut(bgra_stride as usize * 2));
         }
         iter.for_each(|((y_src, uv_src), rgba)| {
             for (y_src, rgba) in y_src
-                .chunks_exact(y_stride as usize)
-                .zip(rgba.chunks_exact_mut(bgra_stride as usize))
+                .chunks(y_stride as usize)
+                .zip(rgba.chunks_mut(bgra_stride as usize))
             {
                 process_halved_chroma_row(
                     &y_src[..image.width as usize],
@@ -388,18 +389,6 @@ fn yuv_nv_p16_to_image_impl<
                 );
             }
         });
-        if image.height & 1 != 0 {
-            let y_src = y_plane.chunks_exact(y_stride as usize * 2).remainder();
-            let uv_src = uv_plane.chunks_exact(uv_stride as usize).last().unwrap();
-            let rgba = bgra
-                .chunks_exact_mut(bgra_stride as usize * 2)
-                .into_remainder();
-            process_halved_chroma_row(
-                &y_src[..image.width as usize],
-                &uv_src[..(image.width as usize).div_ceil(2) * 2],
-                &mut rgba[..image.width as usize * channels],
-            );
-        }
     } else {
         unreachable!();
     }

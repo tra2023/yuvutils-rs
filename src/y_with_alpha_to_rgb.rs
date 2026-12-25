@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use crate::neon::neon_y_to_rgb_alpha_row;
 use crate::numerics::qrshr;
@@ -187,20 +188,29 @@ where
     let y_coef = inverse_transform.y_coef as i16;
     let bias_y = chroma_range.bias_y as i16;
 
+    let (y_plane, a_plane) = image.projected_planes();
+    let rgba = projected_rgba_plane_mut(
+        rgba,
+        image.width,
+        image.height,
+        rgba_stride,
+        destination_channels,
+    );
+
     let iter;
     let y_iter;
     let a_iter;
     #[cfg(feature = "rayon")]
     {
-        iter = rgba.par_chunks_exact_mut(rgba_stride as usize);
-        y_iter = image.y_plane.par_chunks_exact(image.y_stride as usize);
-        a_iter = image.a_plane.par_chunks_exact(image.a_stride as usize);
+        iter = rgba.par_chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.par_chunks(image.y_stride as usize);
+        a_iter = a_plane.par_chunks(image.a_stride as usize);
     }
     #[cfg(not(feature = "rayon"))]
     {
-        iter = rgba.chunks_exact_mut(rgba_stride as usize);
-        y_iter = image.y_plane.chunks_exact(image.y_stride as usize);
-        a_iter = image.a_plane.chunks_exact(image.a_stride as usize);
+        iter = rgba.chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.chunks(image.y_stride as usize);
+        a_iter = a_plane.chunks(image.a_stride as usize);
     }
 
     if range == YuvRange::Limited {

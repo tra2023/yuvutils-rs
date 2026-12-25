@@ -103,12 +103,10 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
             _yuy2_nav
         };
 
-    let y_plane = planar_image.y_plane.borrow_mut();
-    let u_plane = planar_image.u_plane.borrow_mut();
-    let v_plane = planar_image.v_plane.borrow_mut();
     let y_stride = planar_image.y_stride;
     let u_stride = planar_image.u_stride;
     let v_stride = planar_image.v_stride;
+    let (y_plane, u_plane, v_plane) = planar_image.projected_planes_mut(chroma_subsampling);
 
     let yuy2_width = if packed_image.width % 2 == 0 {
         2 * packed_image.width as usize
@@ -121,9 +119,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride as usize)
-                .zip(u_plane.par_chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.par_chunks_exact_mut(v_stride as usize))
+                .par_chunks_mut(y_stride as usize)
+                .zip(u_plane.par_chunks_mut(u_stride as usize))
+                .zip(v_plane.par_chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
@@ -133,9 +131,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride as usize)
-                .zip(u_plane.chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.chunks_exact_mut(v_stride as usize))
+                .chunks_mut(y_stride as usize)
+                .zip(u_plane.chunks_mut(u_stride as usize))
+                .zip(v_plane.chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
@@ -144,9 +142,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         }
         iter.for_each(|(((y_dst, u_dst), v_dst), yuy2_src)| {
             let yuy2_src = &yuy2_src[..yuy2_width];
-            let y_dst = &mut y_dst[..planar_image.width as usize];
-            let u_dst = &mut u_dst[..planar_image.width as usize];
-            let v_dst = &mut v_dst[..planar_image.width as usize];
+            let y_dst = &mut y_dst[..width as usize];
+            let u_dst = &mut u_dst[..width as usize];
+            let v_dst = &mut v_dst[..width as usize];
 
             let p_offset = process_wide_row(y_dst, u_dst, v_dst, yuy2_src);
 
@@ -185,9 +183,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride as usize)
-                .zip(u_plane.par_chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.par_chunks_exact_mut(v_stride as usize))
+                .par_chunks_mut(y_stride as usize)
+                .zip(u_plane.par_chunks_mut(u_stride as usize))
+                .zip(v_plane.par_chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
@@ -197,9 +195,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride as usize)
-                .zip(u_plane.chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.chunks_exact_mut(v_stride as usize))
+                .chunks_mut(y_stride as usize)
+                .zip(u_plane.chunks_mut(u_stride as usize))
+                .zip(v_plane.chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
@@ -208,9 +206,9 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         }
         iter.for_each(|(((y_dst, u_dst), v_dst), yuy2_src)| {
             let yuy2_src = &yuy2_src[..yuy2_width];
-            let y_dst = &mut y_dst[..planar_image.width as usize];
-            let u_dst = &mut u_dst[..(planar_image.width as usize).div_ceil(2)];
-            let v_dst = &mut v_dst[..(planar_image.width as usize).div_ceil(2)];
+            let y_dst = &mut y_dst[..width as usize];
+            let u_dst = &mut u_dst[..(width as usize).div_ceil(2)];
+            let v_dst = &mut v_dst[..(width as usize).div_ceil(2)];
 
             let p_offset = process_wide_row(y_dst, u_dst, v_dst, yuy2_src);
 
@@ -247,37 +245,40 @@ fn yuy2_to_yuv_impl<const SAMPLING: u8, const YUY2_TARGET: usize>(
         #[cfg(feature = "rayon")]
         {
             iter = y_plane
-                .par_chunks_exact_mut(y_stride as usize * 2)
-                .zip(u_plane.par_chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.par_chunks_exact_mut(v_stride as usize))
+                .par_chunks_mut(y_stride as usize * 2)
+                .zip(u_plane.par_chunks_mut(u_stride as usize))
+                .zip(v_plane.par_chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
-                        .par_chunks_exact(packed_image.yuy_stride as usize * 2),
+                        .par_chunks(packed_image.yuy_stride as usize * 2),
                 );
         }
         #[cfg(not(feature = "rayon"))]
         {
             iter = y_plane
-                .chunks_exact_mut(y_stride as usize * 2)
-                .zip(u_plane.chunks_exact_mut(u_stride as usize))
-                .zip(v_plane.chunks_exact_mut(v_stride as usize))
+                .chunks_mut(y_stride as usize * 2)
+                .zip(u_plane.chunks_mut(u_stride as usize))
+                .zip(v_plane.chunks_mut(v_stride as usize))
                 .zip(
                     packed_image
                         .yuy
-                        .chunks_exact(packed_image.yuy_stride as usize * 2),
+                        .chunks(packed_image.yuy_stride as usize * 2),
                 );
         }
         iter.for_each(|(((y_dst, u_dst), v_dst), yuy2_src)| {
+            // SIMD writes chroma for both rows. Process the even row last so its
+            // samples are kept, matching the scalar path.
             for (y, (y_dst, yuy2)) in y_dst
-                .chunks_exact_mut(y_stride as usize)
-                .zip(yuy2_src.chunks_exact(packed_image.yuy_stride as usize))
+                .chunks_mut(y_stride as usize)
+                .zip(yuy2_src.chunks(packed_image.yuy_stride as usize))
                 .enumerate()
+                .rev()
             {
                 let yuy2 = &yuy2[..yuy2_width];
-                let y_dst = &mut y_dst[..planar_image.width as usize];
-                let u_dst = &mut u_dst[..(planar_image.width as usize).div_ceil(2)];
-                let v_dst = &mut v_dst[..(planar_image.width as usize).div_ceil(2)];
+                let y_dst = &mut y_dst[..width as usize];
+                let u_dst = &mut u_dst[..(width as usize).div_ceil(2)];
+                let v_dst = &mut v_dst[..(width as usize).div_ceil(2)];
 
                 let p_offset = process_wide_row(y_dst, u_dst, v_dst, yuy2);
 

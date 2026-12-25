@@ -26,8 +26,10 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use crate::neon::neon_y_p16_to_rgba16_row;
+use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::*;
 use crate::{YuvError, YuvGrayImage};
 use num_traits::AsPrimitive;
@@ -141,6 +143,9 @@ where
     let max_colors = (1 << bit_depth) - 1;
 
     let channels = cn.get_channels_count();
+    check_rgba_destination(rgba16, rgba_stride, image.width, image.height, channels)?;
+    let y_plane = image.projected_plane();
+    let rgba16 = projected_rgba_plane_mut(rgba16, image.width, image.height, rgba_stride, cn);
     let chroma_range = get_yuv_range(bit_depth, range);
     let kr_kb = matrix.get_kr_kb();
 
@@ -157,14 +162,14 @@ where
     #[cfg(feature = "rayon")]
     {
         iter = rgba16
-            .par_chunks_exact_mut(rgba_stride as usize)
-            .zip(image.y_plane.par_chunks_exact(image.y_stride as usize));
+            .par_chunks_mut(rgba_stride as usize)
+            .zip(y_plane.par_chunks(image.y_stride as usize));
     }
     #[cfg(not(feature = "rayon"))]
     {
         iter = rgba16
-            .chunks_exact_mut(rgba_stride as usize)
-            .zip(image.y_plane.chunks_exact(image.y_stride as usize));
+            .chunks_mut(rgba_stride as usize)
+            .zip(y_plane.chunks(image.y_stride as usize));
     }
     #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
     let neon_wide_handler = neon_y_p16_to_rgba16_row::<

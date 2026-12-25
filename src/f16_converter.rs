@@ -221,11 +221,12 @@ fn convert_surface_to_f16<V: Copy + ConverterFactoryFloat16<V>, const CN: usize>
     check_rgba_destination(dst, dst_stride as u32, width as u32, height as u32, CN)?;
 
     let converter = V::make_forward_converter(bit_depth);
+    let src_valid_size = src_stride * (height - 1) + width * CN;
+    let dst_valid_size = dst_stride * (height - 1) + width * CN;
+    let src = &src[..src_valid_size];
+    let dst = &mut dst[..dst_valid_size];
 
-    for (src, dst) in src
-        .chunks_exact(src_stride)
-        .zip(dst.chunks_exact_mut(dst_stride))
-    {
+    for (src, dst) in src.chunks(src_stride).zip(dst.chunks_mut(dst_stride)) {
         let src = &src[0..width * CN];
         let dst = &mut dst[0..width * CN];
         converter.to_float16(src, dst, bit_depth);
@@ -247,11 +248,12 @@ fn convert_f16_surface_to_unsigned<V: Copy + ConverterFactoryFloat16<V>, const C
     check_rgba_destination(dst, dst_stride as u32, width as u32, height as u32, CN)?;
 
     let converter = V::make_inverse_converter(bit_depth);
+    let src_valid_size = src_stride * (height - 1) + width * CN;
+    let dst_valid_size = dst_stride * (height - 1) + width * CN;
+    let src = &src[..src_valid_size];
+    let dst = &mut dst[..dst_valid_size];
 
-    for (src, dst) in src
-        .chunks_exact(src_stride)
-        .zip(dst.chunks_exact_mut(dst_stride))
-    {
+    for (src, dst) in src.chunks(src_stride).zip(dst.chunks_mut(dst_stride)) {
         let src = &src[0..width * CN];
         let dst = &mut dst[0..width * CN];
         converter.to_unsigned(src, dst, bit_depth);

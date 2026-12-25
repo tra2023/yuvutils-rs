@@ -91,6 +91,28 @@ where
         )?;
         Ok(())
     }
+
+    /// Splits self into valid-sized projections for Y and interleaved chroma planes.
+    pub(crate) fn projected_planes(&self, sampling: YuvChromaSubsampling) -> (&[T], &[T]) {
+        let y_valid_size =
+            self.y_stride as usize * (self.height as usize - 1) + self.width as usize;
+        let chroma_width = match sampling {
+            YuvChromaSubsampling::Yuv420 | YuvChromaSubsampling::Yuv422 => {
+                self.width.div_ceil(2) * 2
+            }
+            YuvChromaSubsampling::Yuv444 => self.width * 2,
+        };
+        let chroma_height = match sampling {
+            YuvChromaSubsampling::Yuv420 => self.height.div_ceil(2),
+            YuvChromaSubsampling::Yuv422 | YuvChromaSubsampling::Yuv444 => self.height,
+        };
+        let uv_valid_size =
+            self.uv_stride as usize * (chroma_height as usize - 1) + chroma_width as usize;
+        (
+            &self.y_plane[..y_valid_size],
+            &self.uv_plane[..uv_valid_size],
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -128,6 +150,30 @@ where
             subsampling,
         )?;
         Ok(())
+    }
+
+    /// Splits mutable self into valid-sized projections for Y and interleaved chroma planes.
+    pub(crate) fn projected_planes_mut(
+        &mut self,
+        sampling: YuvChromaSubsampling,
+    ) -> (&mut [T], &mut [T]) {
+        let y_valid_size =
+            self.y_stride as usize * (self.height as usize - 1) + self.width as usize;
+        let chroma_width = match sampling {
+            YuvChromaSubsampling::Yuv420 | YuvChromaSubsampling::Yuv422 => {
+                self.width.div_ceil(2) * 2
+            }
+            YuvChromaSubsampling::Yuv444 => self.width * 2,
+        };
+        let chroma_height = match sampling {
+            YuvChromaSubsampling::Yuv420 => self.height.div_ceil(2),
+            YuvChromaSubsampling::Yuv422 | YuvChromaSubsampling::Yuv444 => self.height,
+        };
+        let uv_valid_size =
+            self.uv_stride as usize * (chroma_height as usize - 1) + chroma_width as usize;
+        let y = &mut self.y_plane.borrow_mut()[..y_valid_size];
+        let uv = &mut self.uv_plane.borrow_mut()[..uv_valid_size];
+        (y, uv)
     }
 }
 
@@ -210,6 +256,12 @@ where
     pub fn check_constraints(&self) -> Result<(), YuvError> {
         check_y8_channel(self.y_plane, self.y_stride, self.width, self.height)?;
         Ok(())
+    }
+
+    /// Returns the valid-sized projection of the luma plane.
+    pub(crate) fn projected_plane(&self) -> &[T] {
+        let valid_size = self.y_stride as usize * (self.height as usize - 1) + self.width as usize;
+        &self.y_plane[..valid_size]
     }
 }
 
@@ -300,6 +352,15 @@ where
         check_y8_channel(self.y_plane, self.y_stride, self.width, self.height)?;
         check_y8_channel(self.a_plane, self.a_stride, self.width, self.height)?;
         Ok(())
+    }
+
+    /// Splits self into valid-sized projections for Y and alpha planes.
+    pub(crate) fn projected_planes(&self) -> (&[T], &[T]) {
+        let y_valid_size =
+            self.y_stride as usize * (self.height as usize - 1) + self.width as usize;
+        let a_valid_size =
+            self.a_stride as usize * (self.height as usize - 1) + self.width as usize;
+        (&self.y_plane[..y_valid_size], &self.a_plane[..a_valid_size])
     }
 }
 

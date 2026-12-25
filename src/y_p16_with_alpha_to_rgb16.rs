@@ -26,6 +26,8 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::projected_rgba_plane_mut;
+use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::*;
 use crate::{YuvError, YuvGrayAlphaImage};
 use num_traits::AsPrimitive;
@@ -80,20 +82,24 @@ where
 
     let bias_y = chroma_range.bias_y.as_();
 
+    check_rgba_destination(rgba16, rgba_stride, image.width, image.height, channels)?;
+    let (y_plane, a_plane) = image.projected_planes();
+    let rgba16 = projected_rgba_plane_mut(rgba16, image.width, image.height, rgba_stride, cn);
+
     let iter;
     let y_iter;
     let a_iter;
     #[cfg(feature = "rayon")]
     {
-        iter = rgba16.par_chunks_exact_mut(rgba_stride as usize);
-        y_iter = image.y_plane.par_chunks_exact(image.y_stride as usize);
-        a_iter = image.a_plane.par_chunks_exact(image.a_stride as usize);
+        iter = rgba16.par_chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.par_chunks(image.y_stride as usize);
+        a_iter = a_plane.par_chunks(image.a_stride as usize);
     }
     #[cfg(not(feature = "rayon"))]
     {
-        iter = rgba16.chunks_exact_mut(rgba_stride as usize);
-        y_iter = image.y_plane.chunks_exact(image.y_stride as usize);
-        a_iter = image.a_plane.chunks_exact(image.a_stride as usize);
+        iter = rgba16.chunks_mut(rgba_stride as usize);
+        y_iter = y_plane.chunks(image.y_stride as usize);
+        a_iter = a_plane.chunks(image.a_stride as usize);
     }
 
     match range {

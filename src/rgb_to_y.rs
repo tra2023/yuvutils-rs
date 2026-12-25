@@ -31,6 +31,7 @@
     feature = "nightly_avx512"
 ))]
 use crate::avx512bw::avx512_row_rgb_to_y;
+use crate::images::projected_rgba_plane;
 use crate::images::YuvGrayImageMut;
 #[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
 use crate::neon::neon_rgb_to_y_row;
@@ -109,28 +110,30 @@ fn rgbx_to_y<const ORIGIN_CHANNELS: u8>(
         neon_rgb_to_y_row::<ORIGIN_CHANNELS, PRECISION>
     };
 
+    let width = gray_image.width;
+    let height = gray_image.height;
+    let y_stride = gray_image.y_stride as usize;
+    let y_plane = gray_image.projected_plane_mut();
+    let rgba = projected_rgba_plane(rgba, width, height, rgba_stride, source_channels);
+
     let iter;
     #[cfg(feature = "rayon")]
     {
-        iter = gray_image
-            .y_plane
-            .borrow_mut()
-            .par_chunks_exact_mut(gray_image.y_stride as usize)
-            .zip(rgba.par_chunks_exact(rgba_stride as usize));
+        iter = y_plane
+            .par_chunks_mut(y_stride)
+            .zip(rgba.par_chunks(rgba_stride as usize));
     }
     #[cfg(not(feature = "rayon"))]
     {
-        iter = gray_image
-            .y_plane
-            .borrow_mut()
-            .chunks_exact_mut(gray_image.y_stride as usize)
-            .zip(rgba.chunks_exact(rgba_stride as usize));
+        iter = y_plane
+            .chunks_mut(y_stride)
+            .zip(rgba.chunks(rgba_stride as usize));
     }
 
     iter.for_each(|(y_plane, rgba)| {
         let mut _cx = 0usize;
 
-        let y_plane = &mut y_plane[..gray_image.width as usize];
+        let y_plane = &mut y_plane[..width as usize];
 
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
@@ -142,7 +145,7 @@ fn rgbx_to_y<const ORIGIN_CHANNELS: u8>(
                     y_plane,
                     rgba,
                     _cx,
-                    gray_image.width as usize,
+                    width as usize,
                 );
                 _cx = processed_offset;
             }
@@ -155,7 +158,7 @@ fn rgbx_to_y<const ORIGIN_CHANNELS: u8>(
                     y_plane,
                     rgba,
                     _cx,
-                    gray_image.width as usize,
+                    width as usize,
                 );
                 _cx = processed_offset;
             }
@@ -168,7 +171,7 @@ fn rgbx_to_y<const ORIGIN_CHANNELS: u8>(
                     y_plane,
                     rgba,
                     _cx,
-                    gray_image.width as usize,
+                    width as usize,
                 );
                 _cx = processed_offset;
             }
@@ -182,7 +185,7 @@ fn rgbx_to_y<const ORIGIN_CHANNELS: u8>(
                 y_plane.as_mut_ptr(),
                 rgba,
                 _cx,
-                gray_image.width as usize,
+                width as usize,
             );
         }
 

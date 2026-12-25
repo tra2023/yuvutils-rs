@@ -364,9 +364,9 @@ fn yuv_p16_to_image_ant<
         {
             iter = rgba
                 .par_chunks_mut(rgba_stride as usize * 2)
-                .zip(y_plane.par_chunks_exact(image.y_stride as usize * 2))
-                .zip(u_plane.par_chunks_exact(image.u_stride as usize))
-                .zip(v_plane.par_chunks_exact(image.v_stride as usize));
+                .zip(y_plane.par_chunks(image.y_stride as usize * 2))
+                .zip(u_plane.par_chunks(image.u_stride as usize))
+                .zip(v_plane.par_chunks(image.v_stride as usize));
         }
         #[cfg(not(feature = "rayon"))]
         {

@@ -29,6 +29,7 @@
 #![forbid(unsafe_code)]
 
 use crate::built_coefficients::get_built_forward_transform;
+use crate::images::projected_rgba_plane;
 use crate::sharpyuv::SharpYuvGammaTransfer;
 use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::*;
@@ -331,6 +332,22 @@ fn rgbx_to_sharp_yuv<const ORIGIN_CHANNELS: u8, const SAMPLING: u8>(
     )?;
     planar_image.check_constraints(chroma_subsampling)?;
 
+    let width = planar_image.width as usize;
+    let height = planar_image.height as usize;
+    let src_channels = src_chans.get_channels_count();
+    let y_stride = planar_image.y_stride as usize;
+    let u_stride = planar_image.u_stride as usize;
+    let v_stride = planar_image.v_stride as usize;
+    let rgba_stride = rgba_stride as usize;
+    let (y_plane, u_plane, v_plane) = planar_image.projected_planes_mut(chroma_subsampling);
+    let rgba = projected_rgba_plane(
+        rgba,
+        width as u32,
+        height as u32,
+        rgba_stride as u32,
+        src_chans,
+    );
+
     let mut linear_map_table = [0u16; 256];
     let mut gamma_map_table = [0u8; u16::MAX as usize + 1];
 
@@ -348,29 +365,28 @@ fn rgbx_to_sharp_yuv<const ORIGIN_CHANNELS: u8, const SAMPLING: u8>(
     }
 
     // Always using 3 Channels ( RGB etc. ) layout since we do not need a alpha channel
-    let mut rgb_layout: Vec<u16> =
-        vec![0u16; planar_image.width as usize * planar_image.height as usize * 3];
+    let mut rgb_layout: Vec<u16> = vec![0u16; width * height * 3];
 
-    let rgb_layout_stride_len = planar_image.width as usize * 3;
+    let rgb_layout_stride_len = width * 3;
 
     let iter_linearize;
     #[cfg(not(feature = "rayon"))]
     {
         iter_linearize = rgb_layout
             .chunks_exact_mut(rgb_layout_stride_len)
-            .zip(rgba.chunks_exact(rgba_stride as usize));
+            .zip(rgba.chunks(rgba_stride));
     }
     #[cfg(feature = "rayon")]
     {
         iter_linearize = rgb_layout
             .par_chunks_exact_mut(rgb_layout_stride_len)
-            .zip(rgba.par_chunks_exact(rgba_stride as usize));
+            .zip(rgba.par_chunks(rgba_stride));
     }
 
     iter_linearize.for_each(|(rgb_layout_cast, src_layout)| {
         for (dst, src) in rgb_layout_cast
             .chunks_exact_mut(3)
-            .zip(src_layout.chunks_exact(src_chans.get_channels_count()))
+            .zip(src_layout.chunks_exact(src_channels))
         {
             dst[0] = linear_map_table[src[0] as usize];
             dst[1] = linear_map_table[src[1] as usize];
@@ -404,68 +420,32 @@ fn rgbx_to_sharp_yuv<const ORIGIN_CHANNELS: u8, const SAMPLING: u8>(
     if chroma_subsampling == YuvChromaSubsampling::Yuv420 {
         #[cfg(feature = "rayon")]
         {
-            y_iter = planar_image
-                .y_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.y_stride as usize * 2);
-            u_iter = planar_image
-                .u_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.u_stride as usize);
-            v_iter = planar_image
-                .v_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.v_stride as usize);
-            rgb_iter = rgba.par_chunks_exact(rgba_stride as usize * 2);
+            y_iter = y_plane.par_chunks_mut(y_stride * 2);
+            u_iter = u_plane.par_chunks_mut(u_stride);
+            v_iter = v_plane.par_chunks_mut(v_stride);
+            rgb_iter = rgba.par_chunks(rgba_stride * 2);
         }
         #[cfg(not(feature = "rayon"))]
         {
-            y_iter = planar_image
-                .y_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.y_stride as usize * 2);
-            u_iter = planar_image
-                .u_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.u_stride as usize);
-            v_iter = planar_image
-                .v_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.v_stride as usize);
-            rgb_iter = rgba.chunks_exact(rgba_stride as usize * 2);
+            y_iter = y_plane.chunks_mut(y_stride * 2);
+            u_iter = u_plane.chunks_mut(u_stride);
+            v_iter = v_plane.chunks_mut(v_stride);
+            rgb_iter = rgba.chunks(rgba_stride * 2);
         }
     } else {
         #[cfg(feature = "rayon")]
         {
-            y_iter = planar_image
-                .y_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.y_stride as usize);
-            u_iter = planar_image
-                .u_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.u_stride as usize);
-            v_iter = planar_image
-                .v_plane
-                .borrow_mut()
-                .par_chunks_exact_mut(planar_image.v_stride as usize);
-            rgb_iter = rgba.par_chunks_exact(rgba_stride as usize);
+            y_iter = y_plane.par_chunks_mut(y_stride);
+            u_iter = u_plane.par_chunks_mut(u_stride);
+            v_iter = v_plane.par_chunks_mut(v_stride);
+            rgb_iter = rgba.par_chunks(rgba_stride);
         }
         #[cfg(not(feature = "rayon"))]
         {
-            y_iter = planar_image
-                .y_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.y_stride as usize);
-            u_iter = planar_image
-                .u_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.u_stride as usize);
-            v_iter = planar_image
-                .v_plane
-                .borrow_mut()
-                .chunks_exact_mut(planar_image.v_stride as usize);
-            rgb_iter = rgba.chunks_exact(rgba_stride as usize);
+            y_iter = y_plane.chunks_mut(y_stride);
+            u_iter = u_plane.chunks_mut(u_stride);
+            v_iter = v_plane.chunks_mut(v_stride);
+            rgb_iter = rgba.chunks(rgba_stride);
         }
     }
 
@@ -478,105 +458,51 @@ fn rgbx_to_sharp_yuv<const ORIGIN_CHANNELS: u8, const SAMPLING: u8>(
                 let v_y = j * 2;
 
                 for (virtual_y, (y_plane, rgba)) in y_plane
-                    .chunks_exact_mut(planar_image.y_stride as usize)
-                    .zip(rgba.chunks_exact(rgba_stride as usize))
+                    .chunks_mut(y_stride)
+                    .zip(rgba.chunks(rgba_stride))
                     .enumerate()
                 {
                     let y = virtual_y + v_y;
                     let rgb_layout_start = y * rgb_layout_stride_len;
                     let rgb_layout_start_next = (y + 1) * rgb_layout_stride_len;
-                    let rgb_layout_lane = &rgb_layout
-                        [rgb_layout_start..((planar_image.width as usize) * 3 + rgb_layout_start)];
-                    let rgb_layout_next_lane = if y + 1 < planar_image.height as usize {
-                        &rgb_layout[rgb_layout_start_next
-                            ..((planar_image.width as usize) * 3 + rgb_layout_start_next)]
+                    let rgb_layout_lane =
+                        &rgb_layout[rgb_layout_start..(width * 3 + rgb_layout_start)];
+                    let rgb_layout_next_lane = if y + 1 < height {
+                        &rgb_layout[rgb_layout_start_next..(width * 3 + rgb_layout_start_next)]
                     } else {
                         rgb_layout_lane
                     };
                     sharpen_row420::<ORIGIN_CHANNELS, SAMPLING, PRECISION>(
                         y,
-                        &rgba[..planar_image.width as usize * src_chans.get_channels_count()],
-                        &mut y_plane[..planar_image.width as usize],
-                        &mut u_plane[..(planar_image.width as usize).div_ceil(2)],
-                        &mut v_plane[..(planar_image.width as usize).div_ceil(2)],
+                        &rgba[..width * src_channels],
+                        &mut y_plane[..width],
+                        &mut u_plane[..width.div_ceil(2)],
+                        &mut v_plane[..width.div_ceil(2)],
                         rgb_layout_lane,
                         rgb_layout_next_lane,
                         &gamma_map_table,
                         &chroma_range,
                         &transform,
-                        planar_image.width as usize,
+                        width,
                     );
                 }
             } else {
                 let y = j;
                 let rgb_layout_start = y * rgb_layout_stride_len;
-                let rgb_layout_lane = &rgb_layout
-                    [rgb_layout_start..((planar_image.width as usize) * 3 + rgb_layout_start)];
+                let rgb_layout_lane = &rgb_layout[rgb_layout_start..(width * 3 + rgb_layout_start)];
                 sharpen_row422::<ORIGIN_CHANNELS, SAMPLING, PRECISION>(
-                    &rgba[..planar_image.width as usize * src_chans.get_channels_count()],
-                    &mut y_plane[..planar_image.width as usize],
-                    &mut u_plane[..(planar_image.width as usize).div_ceil(2)],
-                    &mut v_plane[..(planar_image.width as usize).div_ceil(2)],
+                    &rgba[..width * src_channels],
+                    &mut y_plane[..width],
+                    &mut u_plane[..width.div_ceil(2)],
+                    &mut v_plane[..width.div_ceil(2)],
                     rgb_layout_lane,
                     &gamma_map_table,
                     &chroma_range,
                     &transform,
-                    planar_image.width as usize,
+                    width,
                 );
             }
         });
-
-    // Handle last row if image is odd
-    if planar_image.height & 1 != 0 && chroma_subsampling == YuvChromaSubsampling::Yuv420 {
-        let y_iter = planar_image
-            .y_plane
-            .borrow_mut()
-            .chunks_exact_mut(planar_image.y_stride as usize)
-            .rev()
-            .take(1);
-        let u_iter = planar_image
-            .u_plane
-            .borrow_mut()
-            .chunks_exact_mut(planar_image.u_stride as usize)
-            .rev()
-            .take(1);
-        let v_iter = planar_image
-            .v_plane
-            .borrow_mut()
-            .chunks_exact_mut(planar_image.v_stride as usize)
-            .rev()
-            .take(1);
-        let rgb_iter = rgba.chunks_exact(rgba_stride as usize).rev().take(1);
-        let rgb_linearized_iter = rgb_layout
-            .chunks_exact_mut(rgb_layout_stride_len)
-            .rev()
-            .take(1);
-
-        let full_iter = rgb_iter
-            .zip(rgb_linearized_iter)
-            .zip(y_iter)
-            .zip(u_iter)
-            .zip(v_iter);
-
-        full_iter.for_each(|((((rgba, rgb_layout), y_plane), u_plane), v_plane)| {
-            let y = planar_image.height as usize - 1;
-            let rgb_layout_lane: &[u16] = rgb_layout;
-            let rgb_layout_next_lane: &[u16] = rgb_layout;
-            sharpen_row420::<ORIGIN_CHANNELS, SAMPLING, PRECISION>(
-                y,
-                &rgba[..planar_image.width as usize * src_chans.get_channels_count()],
-                &mut y_plane[..planar_image.width as usize],
-                &mut u_plane[..(planar_image.width as usize).div_ceil(2)],
-                &mut v_plane[..(planar_image.width as usize).div_ceil(2)],
-                rgb_layout_lane,
-                rgb_layout_next_lane,
-                &gamma_map_table,
-                &chroma_range,
-                &transform,
-                planar_image.width as usize,
-            );
-        });
-    }
 
     Ok(())
 }

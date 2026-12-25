@@ -26,6 +26,7 @@
  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
+use crate::images::{projected_rgba_plane, projected_rgba_plane_mut};
 use crate::yuv_error::check_rgba_destination;
 use crate::yuv_support::YuvSourceChannels;
 use crate::YuvError;
@@ -162,10 +163,12 @@ fn shuffle_impl<
     )?;
 
     let converter = V::make_converter::<SRC, DST>();
+    let src = projected_rgba_plane(src, width, height, src_stride, src_channels);
+    let dst = projected_rgba_plane_mut(dst, width, height, dst_stride, dst_channels);
 
     for (dst, src) in dst
-        .chunks_exact_mut(dst_stride as usize)
-        .zip(src.chunks_exact(src_stride as usize))
+        .chunks_mut(dst_stride as usize)
+        .zip(src.chunks(src_stride as usize))
     {
         let dst = &mut dst[..dst_channels.get_channels_count() * width as usize];
         let src = &src[..src_channels.get_channels_count() * width as usize];
